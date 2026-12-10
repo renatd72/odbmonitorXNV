@@ -9,7 +9,6 @@ from jnius import autoclass
 
 BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
 UUID = autoclass("java.util.UUID")
-
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
@@ -17,7 +16,6 @@ DEVICE_NAME = "OBDII"
 class OBDMonitorXNVApp(App):
     def build(self):
         self.layout = BoxLayout(orientation="vertical", padding=30, spacing=15)
-
         self.status_label = Label(text="Статус: Ожидание", font_size="20sp")
         self.soc_label = Label(text="SoC (Заряд): -- %", font_size="28sp", bold=True)
         self.soh_label = Label(text="SOH (Здоровье): -- %", font_size="24sp")
@@ -28,7 +26,6 @@ class OBDMonitorXNVApp(App):
             font_size="14sp",
             color=(0.7, 0.7, 0.7, 1),
         )
-
         self.btn = Button(
             text="Считать данные с X-NV",
             size_hint=(1, 0.22),
@@ -70,10 +67,8 @@ class OBDMonitorXNVApp(App):
     def send_cmd(self, out_stream, in_stream, cmd, timeout=1.5):
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
-
         deadline = time.time() + timeout
         buf = bytearray()
-
         while time.time() < deadline:
             while in_stream.available() > 0:
                 b = in_stream.read()
@@ -83,7 +78,6 @@ class OBDMonitorXNVApp(App):
             if ">" in text:
                 break
             time.sleep(0.05)
-
         return (
             buf.decode("utf-8", errors="ignore")
             .replace(">", "")
@@ -103,7 +97,6 @@ class OBDMonitorXNVApp(App):
         return None
 
     def parse_soc(self, raw):
-        # Ответ от BECM (7EC): ... 62 01 01 [AA] [BB] ...
         idx = raw.find("620101")
         if idx == -1 or len(raw) < idx + 8:
             return None
@@ -115,7 +108,6 @@ class OBDMonitorXNVApp(App):
             return None
 
     def parse_soh(self, raw):
-        # Ответ от BECM (7EC): ... 62 01 01 [AA] [BB] ...
         idx = raw.find("620101")
         if idx == -1 or len(raw) < idx + 10:
             return None
@@ -127,7 +119,6 @@ class OBDMonitorXNVApp(App):
             return None
 
     def parse_temp(self, raw):
-        # Ответ от BECM (7EC): ... 62 01 02 [TT] ...
         idx = raw.find("620102")
         if idx == -1 or len(raw) < idx + 8:
             return None
@@ -137,8 +128,24 @@ class OBDMonitorXNVApp(App):
             if -40 <= temp_c <= 100:
                 return str(temp_c)
         except ValueError:
-            return None
+            pass
         return None
+
+    def _connect_rfcomm(self, device):
+        try:
+            sock = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            sock.connect()
+            return sock
+        except Exception:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            time.sleep(0.3)
+            self.set_status("Статус: Повтор по Insecure RFCOMM...")
+            sock = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+            sock.connect()
+            return sock
 
     def start_read_thread(self, instance):
         self.set_btn_disabled(True)
@@ -170,9 +177,7 @@ class OBDMonitorXNVApp(App):
                 self.set_status(f"Ошибка: '{DEVICE_NAME}' не в сопряжённых")
                 return
 
-            socket = target_device.createRfcommSocketToServiceRecord(SPP_UUID)
-            socket.connect()
-
+            socket = self._connect_rfcomm(target_device)
             out_stream = socket.getOutputStream()
             in_stream = socket.getInputStream()
 
@@ -181,9 +186,9 @@ class OBDMonitorXNVApp(App):
             self.send_cmd(out_stream, in_stream, "ATE0")
             self.send_cmd(out_stream, in_stream, "ATL0")
             self.send_cmd(out_stream, in_stream, "ATS0")
-            self.send_cmd(out_stream, in_stream, "ATH1")      # Заголовки CAN (7EC)
-            self.send_cmd(out_stream, in_stream, "ATSP6")     # CAN 11-bit 500kbps
-            self.send_cmd(out_stream, in_stream, "ATSH 7E4")  # Адрес блока ВВБ X-NV
+            self.send_cmd(out_stream, in_stream, "ATH1")
+            self.send_cmd(out_stream, in_stream, "ATSP6")
+            self.send_cmd(out_stream, in_stream, "ATSH 7E4")
 
             self.set_status("Статус: Чтение данных...")
             raw_volt = self.send_cmd(out_stream, in_stream, "ATRV")
@@ -198,9 +203,9 @@ class OBDMonitorXNVApp(App):
             self.update_readings(soc=soc, soh=soh, temp=temp, volt=volt)
             self.set_raw(f"0101: {raw_0101}\n0102: {raw_0102}")
             self.set_status("Статус: Данные обновлены")
-
         except Exception as exc:
-            self.set_status(f"Ошибка: {exc}")
+            short_err = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            self.set_status(f"Ошибка: {short_err[:90]}")
         finally:
             if socket is not None:
                 try:
