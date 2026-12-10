@@ -22,6 +22,7 @@ jobs:
 
       - name: Build APK
         run: |
+          pip install --force-reinstall buildozer==1.5.0
           yes | buildozer android debug
 
       - name: Upload APK artifact
