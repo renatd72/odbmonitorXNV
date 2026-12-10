@@ -22,14 +22,13 @@ jobs:
 
       - name: Build APK
         run: |
-          python - << 'EOF'
-          import buildozer.targets.android as a
-          with open(a.__file__, "r") as f:
-              code = f.read()
-          code = code.replace("build-tools;{}", "build-tools;33.0.2")
-          with open(a.__file__, "w") as f:
-              f.write(code)
-          EOF
+          yes | buildozer android debug || true
+          SDK_BIN="/github/home/.buildozer/android/platform/android-sdk/tools/bin"
+          if [ -f "$SDK_BIN/sdkmanager" ]; then
+            mv "$SDK_BIN/sdkmanager" "$SDK_BIN/sdkmanager.real"
+            printf '#!/bin/bash\nargs=()\nfor a in "$@"; do args+=("${a//38.0.0rc1/33.0.2}"); done\nexec "%s/sdkmanager.real" "${args[@]}"\n' "$SDK_BIN" > "$SDK_BIN/sdkmanager"
+            chmod +x "$SDK_BIN/sdkmanager"
+          fi
           yes | buildozer android debug
 
       - name: Upload APK artifact
