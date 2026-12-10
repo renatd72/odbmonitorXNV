@@ -18,21 +18,38 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Build APK
         run: |
+          set -e
+
           export ANDROID_HOME=/github/home/.buildozer/android/platform/android-sdk
           export ANDROID_SDK_ROOT=$ANDROID_HOME
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
-          apt-get update && apt-get install -y curl unzip ca-certificates git
+          apt-get update && apt-get install -y \
+            curl \
+            unzip \
+            ca-certificates \
+            git \
+            autoconf \
+            automake \
+            libtool \
+            pkg-config \
+            libffi-dev \
+            libssl-dev \
+            zlib1g-dev \
+            openjdk-17-jdk
 
           mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
-          mv /tmp/cmdtools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-          rm -rf /tmp/cmdtools.zip /tmp/cmdtools
+          if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+            rm -rf /tmp/cmdtools "$ANDROID_HOME/cmdline-tools/latest"
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+            mv /tmp/cmdtools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+            rm -rf /tmp/cmdtools.zip /tmp/cmdtools
+          fi
 
           mkdir -p "$ANDROID_HOME/tools/bin"
           ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"
@@ -40,7 +57,15 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           yes | sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
-          yes | buildozer android debug
+          LOG_FILE="/tmp/buildozer.log"
+          if ! (yes | buildozer android debug >"$LOG_FILE" 2>&1); then
+            echo "=== LAST 120 LINES OF BUILDOZER LOG ==="
+            tail -n 120 "$LOG_FILE" || true
+            exit 1
+          fi
+
+          tail -n 40 "$LOG_FILE"
+          ls -lh bin/*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
