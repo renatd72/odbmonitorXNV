@@ -26,7 +26,7 @@ jobs:
           import buildozer.targets.android as a
           with open(a.__file__, "r") as f:
               code = f.read()
-          code = code.replace("def _build_tools_version(self):", "def _build_tools_version(self):\n        return '33.0.2'")
+          code = code.replace("build-tools;{}", "build-tools;33.0.2")
           with open(a.__file__, "w") as f:
               f.write(code)
           EOF
