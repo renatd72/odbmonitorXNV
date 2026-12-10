@@ -23,6 +23,7 @@ jobs:
       - name: Build APK
         run: |
           mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools
+          apt-get update && apt-get install -y curl ca-certificates
           curl -sL https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip -o /tmp/bt.zip
           unzip -q /tmp/bt.zip -d /tmp/bt
           mv /tmp/bt/android-13 /github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2
