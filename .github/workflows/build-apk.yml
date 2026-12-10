@@ -34,9 +34,9 @@ jobs:
           path: |
             ~/.buildozer
             ~/.gradle
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
-            buildozer-${{ runner.os }}-
+            buildozer-v2-${{ runner.os }}-
 
       - name: Install system dependencies for Buildozer
         run: |
@@ -48,7 +48,16 @@ jobs:
 
       - name: Install Buildozer and Cython
         run: |
-          python -m pip install --upgrade pip wheel setuptools cython==0.29.36 buildozer
+          python -m pip install --upgrade pip wheel setuptools cython==0.29.36
+          python -m pip install https://github.com/kivy/buildozer/archive/master.zip
+
+      - name: Pre-install Android SDK build-tools 33.0.2
+        run: |
+          yes | buildozer android debug || true
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          if [ -f "$SDK_DIR/tools/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "build-tools;33.0.2" "platforms;android-33"
+          fi
 
       - name: Build APK
         run: |
