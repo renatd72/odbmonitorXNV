@@ -22,12 +22,21 @@ jobs:
 
       - name: Build APK
         run: |
-          mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools
-          apt-get update && apt-get install -y curl ca-certificates
-          curl -sL https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip -o /tmp/bt.zip
-          unzip -q /tmp/bt.zip -d /tmp/bt
-          mv /tmp/bt/android-13 /github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2
-          rm -rf /tmp/bt.zip /tmp/bt
+          export ANDROID_HOME=/github/home/.buildozer/android/platform/android-sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+
+          apt-get update && apt-get install -y curl unzip ca-certificates git
+
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+          mv /tmp/cmdtools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+          rm -rf /tmp/cmdtools.zip /tmp/cmdtools
+
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+
           yes | buildozer android debug
 
       - name: Upload APK artifact
