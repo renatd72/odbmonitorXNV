@@ -28,16 +28,6 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Cache Buildozer and Android SDK/NDK
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.buildozer
-            ~/.gradle
-          key: buildozer-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
-          restore-keys: |
-            buildozer-v2-${{ runner.os }}-
-
       - name: Install system dependencies for Buildozer
         run: |
           sudo apt-get update
@@ -51,13 +41,12 @@ jobs:
           python -m pip install --upgrade pip wheel setuptools cython==0.29.36
           python -m pip install https://github.com/kivy/buildozer/archive/master.zip
 
-      - name: Pre-install Android SDK build-tools 33.0.2
+      - name: Configure pre-installed Android SDK
         run: |
-          yes | buildozer android debug || true
-          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
-          if [ -f "$SDK_DIR/tools/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/tools/bin/sdkmanager" --sdk_root="$SDK_DIR" "build-tools;33.0.2" "platforms;android-33"
-          fi
+          LATEST_BT=$(ls /usr/local/lib/android/sdk/build-tools | sort -V | tail -n 1)
+          echo "Using build-tools: $LATEST_BT"
+          sed -i "s/android.build_tools_version = .*/android.build_tools_version = $LATEST_BT/" buildozer.spec
+          echo "android.sdk_path = /usr/local/lib/android/sdk" >> buildozer.spec
 
       - name: Build APK
         run: |
