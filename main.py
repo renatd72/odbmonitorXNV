@@ -10,75 +10,88 @@ from jnius import autoclass
 
 BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
 UUID = autoclass("java.util.UUID")
+
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
+
+CANDIDATES_11BIT = ["7E4", "7E2", "7E3", "7E0", "7E1", "7DF"]
+CANDIDATES_29BIT = ["18DAF158", "18DAF110", "18DAF1D2", "18DAF107", "18DB33F1"]
+TEST_PIDS = ["2101", "2102", "220101", "220102", "220103", "224901"]
 
 
 class OBDMonitorXNVApp(App):
     def build(self):
-        self.layout = BoxLayout(orientation="vertical", padding=20, spacing=8)
+        root = BoxLayout(orientation="vertical", padding=24, spacing=12)
+
         self.status_label = Label(
             text="Статус: Ожидание",
-            font_size="16sp",
-            size_hint=(1, 0.12),
+            font_size="18sp",
+            size_hint_y=None,
+            height="36dp",
         )
         self.soc_label = Label(
             text="SoC (Заряд): -- %",
-            font_size="22sp",
+            font_size="24sp",
             bold=True,
-            size_hint=(1, 0.08),
+            size_hint_y=None,
+            height="40dp",
         )
         self.soh_label = Label(
             text="SOH (Здоровье): -- %",
-            font_size="19sp",
-            size_hint=(1, 0.08),
+            font_size="20sp",
+            size_hint_y=None,
+            height="34dp",
         )
         self.temp_label = Label(
             text="Температура батареи: -- °C",
-            font_size="19sp",
-            size_hint=(1, 0.08),
+            font_size="22sp",
+            size_hint_y=None,
+            height="36dp",
         )
         self.volt_label = Label(
             text="12В АКБ: -- В",
             font_size="18sp",
-            size_hint=(1, 0.08),
+            size_hint_y=None,
+            height="32dp",
         )
 
-        scroll = ScrollView(size_hint=(1, 0.36))
-        self.raw_label = Label(
-            text="Нажмите кнопку для подключения и сканирования X-NV",
+        self.log_label = Label(
+            text="Лог ответов появится здесь...",
             font_size="13sp",
-            size_hint_y=None,
             halign="left",
             valign="top",
+            size_hint_y=None,
         )
-        self.raw_label.bind(
-            width=lambda inst, val: setattr(inst, "text_size", (val, None)),
-            texture_size=lambda inst, val: setattr(inst, "height", val[1] + 20),
+        self.log_label.bind(
+            width=lambda *x: setattr(self.log_label, "text_size", (self.log_label.width, None)),
+            texture_size=lambda *x: setattr(self.log_label, "height", self.log_label.texture_size[1] + 20),
         )
-        scroll.add_widget(self.raw_label)
+
+        scroll = ScrollView(size_hint=(1, 1))
+        scroll.add_widget(self.log_label)
 
         self.btn = Button(
-            text="Считать / Сканировать X-NV",
-            size_hint=(1, 0.2),
+            text="Сканировать X-NV",
+            size_hint=(1, None),
+            height="64dp",
             font_size="20sp",
         )
         self.btn.bind(on_press=self.start_read_thread)
 
-        self.layout.add_widget(self.status_label)
-        self.layout.add_widget(self.soc_label)
-        self.layout.add_widget(self.soh_label)
-        self.layout.add_widget(self.temp_label)
-        self.layout.add_widget(self.volt_label)
-        self.layout.add_widget(scroll)
-        self.layout.add_widget(self.btn)
-        return self.layout
+        root.add_widget(self.status_label)
+        root.add_widget(self.soc_label)
+        root.add_widget(self.soh_label)
+        root.add_widget(self.temp_label)
+        root.add_widget(self.volt_label)
+        root.add_widget(scroll)
+        root.add_widget(self.btn)
+        return root
 
     def set_status(self, text):
         Clock.schedule_once(lambda dt: setattr(self.status_label, "text", text))
 
-    def set_raw(self, text):
-        Clock.schedule_once(lambda dt: setattr(self.raw_label, "text", text))
+    def set_log(self, text):
+        Clock.schedule_once(lambda dt: setattr(self.log_label, "text", text))
 
     def set_btn_disabled(self, disabled):
         Clock.schedule_once(lambda dt: setattr(self.btn, "disabled", disabled))
@@ -96,148 +109,115 @@ class OBDMonitorXNVApp(App):
 
         Clock.schedule_once(_apply)
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=1.5):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=1.2):
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
+
         deadline = time.time() + timeout
         buf = bytearray()
+
         while time.time() < deadline:
             while in_stream.available() > 0:
                 b = in_stream.read()
                 if b != -1:
                     buf.append(b)
-            if b">" in buf:
+            text = buf.decode("utf-8", errors="ignore")
+            if ">" in text:
                 break
             time.sleep(0.04)
-        return (
+
+        cleaned = (
             buf.decode("utf-8", errors="ignore")
             .replace(">", "")
             .replace("\r", " ")
             .replace("\n", " ")
-            .strip()
         )
+        return " ".join(cleaned.split())
 
     def parse_voltage_12v(self, raw):
-        cleaned = "".join(ch for ch in raw if ch.isdigit() or ch == ".")
+        digits = "".join(ch for ch in raw if ch.isdigit() or ch == ".")
         try:
-            val = float(cleaned)
+            val = float(digits)
             if 5.0 <= val <= 20.0:
                 return f"{val:.1f}"
         except ValueError:
             pass
         return None
 
-    def _find_obd_device(self, adapter):
-        bonded = adapter.getBondedDevices()
-        if bonded is None:
-            return None
-        devices = list(bonded.toArray())
-        for d in devices:
-            name = (d.getName() or "").strip()
-            if name == DEVICE_NAME or "OBD" in name.upper():
-                return d
-        for d in devices:
-            name = (d.getName() or "").strip()
-            if "ELM" in name.upper() or "VGATE" in name.upper() or "V-LINK" in name.upper():
-                return d
-        return devices[0] if devices else None
-
-    def _connect_rfcomm(self, device):
-        last_err = None
-        attempts = [
-            ("Secure SPP", lambda d: d.createRfcommSocketToServiceRecord(SPP_UUID)),
-            ("Insecure SPP", lambda d: d.createInsecureRfcommSocketToServiceRecord(SPP_UUID)),
-            (
-                "Channel 1",
-                lambda d: d.javaClass.getMethod(
-                    "createRfcommSocket", autoclass("java.lang.Integer").TYPE
-                ).invoke(d, 1),
-            ),
-        ]
-        for label, factory in attempts:
-            sock = None
-            try:
-                self.set_status(f"Статус: {label}...")
-                sock = factory(device)
-                sock.connect()
-                return sock
-            except Exception as exc:
-                last_err = exc
-                if sock is not None:
-                    try:
-                        sock.close()
-                    except Exception:
-                        pass
-                time.sleep(0.4)
-        raise last_err
-
     def start_read_thread(self, instance):
         self.set_btn_disabled(True)
-        threading.Thread(target=self.run_scan, daemon=True).start()
+        threading.Thread(target=self.read_obd_data, daemon=True).start()
 
-    def run_scan(self):
+    def scan_bus(self, out_stream, in_stream, protocol_cmd, bus_name, headers, log_lines):
+        self.send_cmd(out_stream, in_stream, protocol_cmd, timeout=1.0)
+        self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.8)
+
+        for hdr in headers:
+            self.set_status(f"Статус: {bus_name} -> {hdr}")
+            self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.8)
+            for pid in TEST_PIDS:
+                resp = self.send_cmd(out_stream, in_stream, pid, timeout=1.0)
+                if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
+                    log_lines.append(f"[{bus_name} {hdr}] {pid} => {resp}")
+                    self.set_log("\n".join(log_lines[-40:]))
+
+    def read_obd_data(self):
         socket = None
-        lines = []
+        log_lines = []
         try:
+            self.set_status("Статус: Подключение к ELM327...")
             adapter = BluetoothAdapter.getDefaultAdapter()
             if not adapter or not adapter.isEnabled():
                 self.set_status("Ошибка: Включите Bluetooth")
                 return
 
-            target_device = self._find_obd_device(adapter)
+            target_device = None
+            bonded = adapter.getBondedDevices()
+            if bonded is not None:
+                for device in bonded.toArray():
+                    name = device.getName()
+                    if name and (
+                        DEVICE_NAME in name
+                        or "ELM" in name.upper()
+                        or "VGATE" in name.upper()
+                        or "OBD" in name.upper()
+                    ):
+                        target_device = device
+                        break
+
             if not target_device:
-                self.set_status(f"Ошибка: '{DEVICE_NAME}' не в сопряжённых")
+                self.set_status("Ошибка: адаптер не в сопряжённых")
                 return
 
-            socket = self._connect_rfcomm(target_device)
+            socket = target_device.createRfcommSocketToServiceRecord(SPP_UUID)
+            socket.connect()
+
             out_stream = socket.getOutputStream()
             in_stream = socket.getInputStream()
 
-            ati = self.send_cmd(out_stream, in_stream, "ATZ", timeout=2.0)
-            self.send_cmd(out_stream, in_stream, "ATE0")
-            self.send_cmd(out_stream, in_stream, "ATL0")
-            self.send_cmd(out_stream, in_stream, "ATS1")
-            self.send_cmd(out_stream, in_stream, "ATH1")
-            self.send_cmd(out_stream, in_stream, "ATST32")
-
-            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV")
+            self.set_status("Статус: Инициализация ELM327...")
+            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=2.0)
+            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.8)
+            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.8)
+            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.8)
+            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=1.0)
             volt = self.parse_voltage_12v(raw_volt)
-            if volt:
-                self.update_readings(volt=volt)
-            lines.append(f"ATZ: {ati} | ATRV: {raw_volt}")
+            self.update_readings(volt=volt)
 
-            self.set_status("Статус: Поиск протокола и блоков...")
-            self.send_cmd(out_stream, in_stream, "ATSP0")
-            r_0100 = self.send_cmd(out_stream, in_stream, "0100", timeout=2.5)
-            dp = self.send_cmd(out_stream, in_stream, "ATDP")
-            lines.append(f"ATDP: {dp} | 0100: {r_0100}")
+            log_lines.append(f"ATZ: {atz} | ATRV: {raw_volt}")
+            self.set_log("\n".join(log_lines))
 
-            self.send_cmd(out_stream, in_stream, "ATSP7")
-            self.send_cmd(out_stream, in_stream, "ATCP 18")
-            found_29 = []
-            for ecu in ["01", "02", "10", "11", "14", "15", "18", "1E", "20", "D0", "D1", "E0", "E4", "F0"]:
-                self.send_cmd(out_stream, in_stream, f"ATSH DA{ecu}F1")
-                resp = self.send_cmd(out_stream, in_stream, "1001", timeout=0.5)
-                if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                    found_29.append(f"DA{ecu}F1 -> {resp}")
-            lines.append("29-bit: " + ("; ".join(found_29) if found_29 else "нет ответа"))
+            self.scan_bus(out_stream, in_stream, "ATSP6", "11b-500k", CANDIDATES_11BIT, log_lines)
+            self.scan_bus(out_stream, in_stream, "ATSP7", "29b-500k", CANDIDATES_29BIT, log_lines)
 
-            self.send_cmd(out_stream, in_stream, "ATSP6")
-            found_11 = []
-            for hid in ["7E0", "7E1", "7E2", "7E3", "7E4", "7E5", "7E6", "7E7"]:
-                self.send_cmd(out_stream, in_stream, f"ATSH {hid}")
-                resp = self.send_cmd(out_stream, in_stream, "1001", timeout=0.5)
-                if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                    found_11.append(f"{hid} -> {resp}")
-            lines.append("11-bit: " + ("; ".join(found_11) if found_11 else "нет ответа"))
+            if len(log_lines) == 1:
+                log_lines.append("Ответов по кандидатам нет. Проверьте режим READY/ON.")
 
-            self.set_raw("\n".join(lines))
-            self.set_status("Статус: Готово")
+            self.set_log("\n".join(log_lines[-40:]))
+            self.set_status("Статус: Сканирование завершено")
+
         except Exception as exc:
-            short_err = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
-            self.set_status(f"Ошибка: {short_err[:85]}")
-            if lines:
-                self.set_raw("\n".join(lines))
+            self.set_status(f"Ошибка: {exc}")
         finally:
             if socket is not None:
                 try:
