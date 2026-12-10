@@ -15,17 +15,9 @@ SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
 BASE_CMDS = ["ATDP", "0100", "0105", "0146", "015C"]
-CANDIDATES_11BIT = ["7E4", "7E2", "7E3", "7EB", "7E0", "7E1"]
-CANDIDATES_29BIT = [
-    "18DAF158",
-    "18DAF110",
-    "18DAF1D2",
-    "18DAF107",
-    "18DAF118",
-    "18DAF1A1",
-    "18DAF1B0",
-]
-TEST_PIDS = ["2101", "2102", "220101", "220102", "224901", "224801"]
+TARGETS_29BIT = ["18DAF107", "18DAF110", "18DAF158", "18DAF1D2", "18DAF118", "18DAF1A1"]
+TARGETS_11BIT = ["7E4", "7E2", "7E3", "7EB"]
+TEST_PIDS = ["1003", "2101", "2102", "220101", "220102", "220103", "224901", "224801"]
 
 
 class OBDMonitorXNVApp(App):
@@ -118,7 +110,7 @@ class OBDMonitorXNVApp(App):
 
         Clock.schedule_once(_apply)
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.75):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.8):
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
 
@@ -157,18 +149,19 @@ class OBDMonitorXNVApp(App):
         self.set_btn_disabled(True)
         threading.Thread(target=self.read_obd_data, daemon=True).start()
 
-    def scan_bus(self, out_stream, in_stream, protocol_cmd, bus_name, headers, log_lines):
-        self.send_cmd(out_stream, in_stream, protocol_cmd, timeout=0.7)
+    def scan_targets(self, out_stream, in_stream, proto_cmd, bus_tag, headers, log_lines):
+        self.send_cmd(out_stream, in_stream, proto_cmd, timeout=0.7)
         self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
+        self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.6)
 
         for hdr in headers:
-            self.set_status(f"Статус: {bus_name} -> {hdr}")
+            self.set_status(f"Статус: {bus_tag} {hdr}")
             self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
             for pid in TEST_PIDS:
-                resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.7)
+                resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.75)
                 if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                    log_lines.append(f"[{bus_name} {hdr}] {pid} => {resp}")
-                    self.set_log("\n".join(log_lines[-50:]))
+                    log_lines.append(f"[{bus_tag} {hdr}] {pid} -> {resp}")
+                    self.set_log("\n".join(log_lines[-60:]))
 
     def read_obd_data(self):
         socket = None
@@ -220,12 +213,12 @@ class OBDMonitorXNVApp(App):
             for bcmd in BASE_CMDS:
                 bres = self.send_cmd(out_stream, in_stream, bcmd, timeout=0.8)
                 log_lines.append(f"{bcmd}: {bres or '<пусто>'}")
-            self.set_log("\n".join(log_lines[-50:]))
+            self.set_log("\n".join(log_lines[-60:]))
 
-            self.scan_bus(out_stream, in_stream, "ATSP6", "11b-500k", CANDIDATES_11BIT, log_lines)
-            self.scan_bus(out_stream, in_stream, "ATSP7", "29b-500k", CANDIDATES_29BIT, log_lines)
+            self.scan_targets(out_stream, in_stream, "ATSP7", "29b", TARGETS_29BIT, log_lines)
+            self.scan_targets(out_stream, in_stream, "ATSP6", "11b", TARGETS_11BIT, log_lines)
 
-            self.set_log("\n".join(log_lines[-50:]))
+            self.set_log("\n".join(log_lines[-60:]))
             self.set_status("Статус: Сканирование завершено")
 
         except Exception as exc:
