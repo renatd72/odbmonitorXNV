@@ -22,13 +22,11 @@ jobs:
 
       - name: Build APK
         run: |
-          yes | buildozer android debug || true
-          SDK_BIN="/github/home/.buildozer/android/platform/android-sdk/tools/bin"
-          if [ -f "$SDK_BIN/sdkmanager" ]; then
-            mv "$SDK_BIN/sdkmanager" "$SDK_BIN/sdkmanager.real"
-            printf '#!/bin/bash\nargs=()\nfor a in "$@"; do args+=("${a//38.0.0rc1/33.0.2}"); done\nexec "%s/sdkmanager.real" "${args[@]}"\n' "$SDK_BIN" > "$SDK_BIN/sdkmanager"
-            chmod +x "$SDK_BIN/sdkmanager"
-          fi
+          mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools
+          curl -sL https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip -o /tmp/bt.zip
+          unzip -q /tmp/bt.zip -d /tmp/bt
+          mv /tmp/bt/android-13 /github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2
+          rm -rf /tmp/bt.zip /tmp/bt
           yes | buildozer android debug
 
       - name: Upload APK artifact
