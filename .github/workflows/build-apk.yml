@@ -22,7 +22,9 @@ jobs:
 
       - name: Build APK
         run: |
-          pip install --force-reinstall buildozer==1.5.0
+          ANDROID_PY=$(python -c "import buildozer.targets.android as a; print(a.__file__)")
+          sed -i 's/38\.0\.0rc1/33.0.2/g' "$ANDROID_PY"
+          sed -i 's/build_tools_version = .*/build_tools_version = "33.0.2"/g' "$ANDROID_PY"
           yes | buildozer android debug
 
       - name: Upload APK artifact
