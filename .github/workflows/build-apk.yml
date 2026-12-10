@@ -42,10 +42,16 @@ jobs:
 
       - name: Link pre-installed Android SDK
         run: |
-          mkdir -p ~/.buildozer/android/platform
-          ln -s /usr/local/lib/android/sdk ~/.buildozer/android/platform/android-sdk
+          SDK_DEST="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_DEST"
+          ln -s /usr/local/lib/android/sdk/platforms "$SDK_DEST/platforms"
+          ln -s /usr/local/lib/android/sdk/platform-tools "$SDK_DEST/platform-tools"
+          ln -s /usr/local/lib/android/sdk/build-tools "$SDK_DEST/build-tools"
+          ln -s /usr/local/lib/android/sdk/licenses "$SDK_DEST/licenses"
+          CMD_TOOLS=$(ls -d /usr/local/lib/android/sdk/cmdline-tools/* | tail -n 1)
+          ln -s "$CMD_TOOLS" "$SDK_DEST/tools"
+
           LATEST_BT=$(ls /usr/local/lib/android/sdk/build-tools | sort -V | tail -n 1)
-          echo "Using build-tools: $LATEST_BT"
           sed -i "s/android.build_tools_version = .*/android.build_tools_version = $LATEST_BT/" buildozer.spec
 
       - name: Build APK
