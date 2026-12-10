@@ -28,13 +28,14 @@ jobs:
 
           apt-get update && apt-get install -y curl unzip ca-certificates git
 
-          mkdir mkdir -p "$ANDROID_HOME/tools/bin"
-ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"-p "$ANDROID_HOME/cmdline-tools"
-          
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
           curl -sL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
           unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
           mv /tmp/cmdtools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
           rm -rf /tmp/cmdtools.zip /tmp/cmdtools
+
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"
 
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           yes | sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
