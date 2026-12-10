@@ -38,15 +38,15 @@ jobs:
 
       - name: Install Buildozer and Cython
         run: |
-          python -m pip install --upgrade pip wheel setuptools cython==0.29.36
-          python -m pip install https://github.com/kivy/buildozer/archive/master.zip
+          python -m pip install --upgrade pip wheel setuptools cython==0.29.36 buildozer==1.5.0
 
-      - name: Configure pre-installed Android SDK
+      - name: Link pre-installed Android SDK
         run: |
+          mkdir -p ~/.buildozer/android/platform
+          ln -s /usr/local/lib/android/sdk ~/.buildozer/android/platform/android-sdk
           LATEST_BT=$(ls /usr/local/lib/android/sdk/build-tools | sort -V | tail -n 1)
           echo "Using build-tools: $LATEST_BT"
           sed -i "s/android.build_tools_version = .*/android.build_tools_version = $LATEST_BT/" buildozer.spec
-          echo "android.sdk_path = /usr/local/lib/android/sdk" >> buildozer.spec
 
       - name: Build APK
         run: |
