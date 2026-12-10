@@ -14,9 +14,18 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-CANDIDATES_11BIT = ["7E4", "7E2", "7E3", "7E0", "7E1", "7DF"]
-CANDIDATES_29BIT = ["18DAF158", "18DAF110", "18DAF1D2", "18DAF107", "18DB33F1"]
-TEST_PIDS = ["2101", "2102", "220101", "220102", "220103", "224901"]
+BASE_CMDS = ["ATDP", "0100", "0105", "0146", "015C"]
+CANDIDATES_11BIT = ["7E4", "7E2", "7E3", "7EB", "7E0", "7E1"]
+CANDIDATES_29BIT = [
+    "18DAF158",
+    "18DAF110",
+    "18DAF1D2",
+    "18DAF107",
+    "18DAF118",
+    "18DAF1A1",
+    "18DAF1B0",
+]
+TEST_PIDS = ["2101", "2102", "220101", "220102", "224901", "224801"]
 
 
 class OBDMonitorXNVApp(App):
@@ -109,7 +118,7 @@ class OBDMonitorXNVApp(App):
 
         Clock.schedule_once(_apply)
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=1.2):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.75):
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
 
@@ -124,7 +133,7 @@ class OBDMonitorXNVApp(App):
             text = buf.decode("utf-8", errors="ignore")
             if ">" in text:
                 break
-            time.sleep(0.04)
+            time.sleep(0.03)
 
         cleaned = (
             buf.decode("utf-8", errors="ignore")
@@ -149,17 +158,17 @@ class OBDMonitorXNVApp(App):
         threading.Thread(target=self.read_obd_data, daemon=True).start()
 
     def scan_bus(self, out_stream, in_stream, protocol_cmd, bus_name, headers, log_lines):
-        self.send_cmd(out_stream, in_stream, protocol_cmd, timeout=1.0)
-        self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.8)
+        self.send_cmd(out_stream, in_stream, protocol_cmd, timeout=0.7)
+        self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
 
         for hdr in headers:
             self.set_status(f"Статус: {bus_name} -> {hdr}")
-            self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.8)
+            self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
             for pid in TEST_PIDS:
-                resp = self.send_cmd(out_stream, in_stream, pid, timeout=1.0)
+                resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.7)
                 if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
                     log_lines.append(f"[{bus_name} {hdr}] {pid} => {resp}")
-                    self.set_log("\n".join(log_lines[-40:]))
+                    self.set_log("\n".join(log_lines[-50:]))
 
     def read_obd_data(self):
         socket = None
@@ -196,24 +205,27 @@ class OBDMonitorXNVApp(App):
             in_stream = socket.getInputStream()
 
             self.set_status("Статус: Инициализация ELM327...")
-            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=2.0)
-            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.8)
-            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.8)
-            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.8)
-            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=1.0)
+            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.6)
+            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.6)
+            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.6)
+            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.6)
+            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
+            self.send_cmd(out_stream, in_stream, "ATSP0", timeout=0.7)
+
+            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.8)
             volt = self.parse_voltage_12v(raw_volt)
             self.update_readings(volt=volt)
 
             log_lines.append(f"ATZ: {atz} | ATRV: {raw_volt}")
-            self.set_log("\n".join(log_lines))
+            for bcmd in BASE_CMDS:
+                bres = self.send_cmd(out_stream, in_stream, bcmd, timeout=0.8)
+                log_lines.append(f"{bcmd}: {bres or '<пусто>'}")
+            self.set_log("\n".join(log_lines[-50:]))
 
             self.scan_bus(out_stream, in_stream, "ATSP6", "11b-500k", CANDIDATES_11BIT, log_lines)
             self.scan_bus(out_stream, in_stream, "ATSP7", "29b-500k", CANDIDATES_29BIT, log_lines)
 
-            if len(log_lines) == 1:
-                log_lines.append("Ответов по кандидатам нет. Проверьте режим READY/ON.")
-
-            self.set_log("\n".join(log_lines[-40:]))
+            self.set_log("\n".join(log_lines[-50:]))
             self.set_status("Статус: Сканирование завершено")
 
         except Exception as exc:
