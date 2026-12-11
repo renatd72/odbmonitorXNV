@@ -20,16 +20,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare build-tools 33.0.2
+      - name: Prepare Android SDK cmdline-tools
         run: |
           rm -rf .buildozer/android/platform/build-* bin
-          BT_DIR="/github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2"
-          if [ ! -d "$BT_DIR" ]; then
-            mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools /tmp/bt
-            python -c "import urllib.request, zipfile; url='https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip'; urllib.request.urlretrieve(url, '/tmp/bt.zip'); zipfile.ZipFile('/tmp/bt.zip').extractall('/tmp/bt')"
-            mv /tmp/bt/android-13 "$BT_DIR"
-            rm -rf /tmp/bt.zip /tmp/bt
+          SDK_DIR="/github/home/.buildozer/android/platform/android-sdk"
+          CMD_LATEST="$SDK_DIR/cmdline-tools/latest"
+          if [ ! -x "$CMD_LATEST/bin/sdkmanager" ]; then
+            mkdir -p "$CMD_LATEST" /tmp/cmd
+            python -c "import urllib.request, zipfile; url='https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip'; urllib.request.urlretrieve(url, '/tmp/cmd.zip'); zipfile.ZipFile('/tmp/cmd.zip').extractall('/tmp/cmd')"
+            mv /tmp/cmd/cmdline-tools/* "$CMD_LATEST/"
+            rm -rf /tmp/cmd.zip /tmp/cmd
           fi
+          yes | "$CMD_LATEST/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-33" "build-tools;33.0.2" "platform-tools" || true
 
       - name: Build APK
         run: |
