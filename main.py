@@ -14,13 +14,32 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-TARGET_ADDRS_29B = ["07", "08", "10", "11", "18", "48", "49", "50", "58", "7E", "E0", "E2"]
+HEADERS_TO_TRY = [
+    "18DAF107",
+    "18DAF108",
+    "18DAF110",
+    "18DAF111",
+    "18DAF112",
+    "18DAF114",
+    "18DAF118",
+    "18DAF150",
+    "18DAF158",
+    "18DAF1A1",
+    "18DAF1D2",
+    "18DAF1E0",
+    "18DAF1E2",
+]
 
-FAST_PIDS = (
-    [f"21{i:02X}" for i in range(0x00, 0x20)]
-    + [f"2201{i:02X}" for i in range(0x00, 0x20)]
-    + ["224801", "224901", "22D001", "22D101", "22F190"]
-)
+CMDS_TO_TRY = [
+    "1003",
+    "22F190",
+    "2101",
+    "2102",
+    "220101",
+    "220102",
+    "224801",
+    "224901",
+]
 
 
 class OBDMonitorXNVApp(App):
@@ -100,14 +119,8 @@ class OBDMonitorXNVApp(App):
     def set_btn_disabled(self, disabled):
         Clock.schedule_once(lambda dt: setattr(self.btn, "disabled", disabled))
 
-    def update_readings(self, soc=None, soh=None, temp=None, volt=None):
+    def update_readings(self, volt=None):
         def _apply(dt):
-            if soc is not None:
-                self.soc_label.text = f"SoC (Заряд): {soc}"
-            if soh is not None:
-                self.soh_label.text = f"SOH (Здоровье): {soh}"
-            if temp is not None:
-                self.temp_label.text = f"Температура батареи: {temp}"
             if volt is not None:
                 self.volt_label.text = f"12В АКБ: {volt} В"
 
@@ -118,7 +131,7 @@ class OBDMonitorXNVApp(App):
             if in_stream.read() == -1:
                 break
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.35):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.45):
         self.drain_input(in_stream)
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
@@ -134,7 +147,7 @@ class OBDMonitorXNVApp(App):
             text = buf.decode("utf-8", errors="ignore")
             if ">" in text:
                 break
-            time.sleep(0.01)
+            time.sleep(0.015)
 
         cleaned = (
             buf.decode("utf-8", errors="ignore")
@@ -153,19 +166,6 @@ class OBDMonitorXNVApp(App):
         except ValueError:
             pass
         return None
-
-    def is_valid_response_for_addr(self, resp, addr_hex):
-        if not resp:
-            return False
-        upper = resp.upper()
-        if any(bad in upper for bad in ("NO DATA", "ERROR", "?", "SEARCHING", "UNABLE TO CONNECT", "BUS INIT")):
-            return False
-        tokens = upper.split()
-        can_ids = [t for t in tokens if len(t) == 8 and t.startswith("18DA")]
-        expected_rx = f"18DA{addr_hex.upper()}F1"
-        if can_ids:
-            return expected_rx in can_ids
-        return any(t in ("62", "61", "50") for t in tokens)
 
     def start_read_thread(self, instance):
         self.set_btn_disabled(True)
@@ -206,51 +206,37 @@ class OBDMonitorXNVApp(App):
             in_stream = socket.getInputStream()
 
             self.set_status("Статус: Инициализация...")
-            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.3)
-            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATST08", timeout=0.3)
-            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.45)
+            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.4)
+            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATAR", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATST10", timeout=0.35)
+            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.5)
 
-            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.4)
+            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.45)
             volt = self.parse_voltage_12v(raw_volt)
             self.update_readings(volt=volt)
 
-            atdp = self.send_cmd(out_stream, in_stream, "ATDP", timeout=0.4)
+            atdp = self.send_cmd(out_stream, in_stream, "ATDP", timeout=0.45)
             log_lines.append(f"{atz} | {raw_volt} | {atdp}")
             self.set_log("\n".join(log_lines[-100:]))
 
             seen = set()
-            for addr in TARGET_ADDRS_29B:
-                tx_hdr = f"18DAF1{addr}"
-                rx_hdr = f"18DA{addr}F1"
-                self.set_status(f"Статус: TX {tx_hdr}")
-                self.send_cmd(out_stream, in_stream, f"ATSH {tx_hdr}", timeout=0.25)
-                self.send_cmd(out_stream, in_stream, f"ATCRA {rx_hdr}", timeout=0.25)
-
-                s_resp = self.send_cmd(out_stream, in_stream, "1003", timeout=0.3)
-                if self.is_valid_response_for_addr(s_resp, addr):
-                    key = f"{addr}:1003:{s_resp}"
-                    if key not in seen:
-                        seen.add(key)
-                        log_lines.append(f"[{tx_hdr}] 1003 -> {s_resp}")
-                        self.set_log("\n".join(log_lines[-100:]))
-
-                for pid in FAST_PIDS:
-                    resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.28)
-                    if self.is_valid_response_for_addr(resp, addr):
-                        key = f"{addr}:{pid}:{resp}"
+            for hdr in HEADERS_TO_TRY:
+                self.set_status(f"Статус: {hdr}")
+                self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.3)
+                for cmd in CMDS_TO_TRY:
+                    resp = self.send_cmd(out_stream, in_stream, cmd, timeout=0.4)
+                    if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
+                        key = f"{hdr}:{cmd}:{resp}"
                         if key not in seen:
                             seen.add(key)
-                            log_lines.append(f"[{tx_hdr}] {pid} -> {resp}")
+                            log_lines.append(f"[{hdr}] {cmd} -> {resp}")
                             self.set_log("\n".join(log_lines[-100:]))
 
-            self.send_cmd(out_stream, in_stream, "ATAR", timeout=0.3)
-            if len(log_lines) <= 1:
-                log_lines.append("Ответов по адресам не получено.")
             self.set_log("\n".join(log_lines[-100:]))
             self.set_status("Статус: Сканирование завершено")
 
