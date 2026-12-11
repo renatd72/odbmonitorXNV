@@ -20,25 +20,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build APK
+      - name: Prepare build-tools 33.0.2
         run: |
           rm -rf .buildozer/android/platform/build-* bin
           BT_DIR="/github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2"
           if [ ! -d "$BT_DIR" ]; then
             mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools /tmp/bt
-            python - << 'EOF'
-            import urllib.request, zipfile, shutil, os
-
-            url = "https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip"
-            zip_path = "/tmp/bt.zip"
-            urllib.request.urlretrieve(url, zip_path)
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall("/tmp/bt")
-            os.remove(zip_path)
-            EOF
+            python -c "import urllib.request, zipfile; url='https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip'; urllib.request.urlretrieve(url, '/tmp/bt.zip'); zipfile.ZipFile('/tmp/bt.zip').extractall('/tmp/bt')"
             mv /tmp/bt/android-13 "$BT_DIR"
-            rm -rf /tmp/bt
+            rm -rf /tmp/bt.zip /tmp/bt
           fi
+
+      - name: Build APK
+        run: |
           yes | buildozer android debug
 
       - name: Upload APK artifact
