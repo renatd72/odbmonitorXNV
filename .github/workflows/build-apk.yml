@@ -1,26 +1,4 @@
-name: Build Android APK with Buildozer
-
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    container:
-      image: kivy/buildozer:latest
-      options: --user root
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Prepare Android SDK cmdline-tools
+- name: Prepare Android SDK cmdline-tools
         run: |
           rm -rf .buildozer/android/platform/build-* bin
           SDK_DIR="/github/home/.buildozer/android/platform/android-sdk"
@@ -31,14 +9,6 @@ jobs:
             mv /tmp/cmd/cmdline-tools/* "$CMD_LATEST/"
             rm -rf /tmp/cmd.zip /tmp/cmd
           fi
-          yes | "$CMD_LATEST/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-33" "build-tools;33.0.2" "platform-tools" || true
-
-      - name: Build APK
-        run: |
-          yes | buildozer android debug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: obd-monitor-xnv-apk
-          path: bin/*.apk
+          mkdir -p "$SDK_DIR/tools/bin"
+          ln -sf "$CMD_LATEST/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
+          yes | "$CMD_LATEST/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-33" "build-tools;33.0.2" "platform-tools"
