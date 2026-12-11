@@ -14,69 +14,20 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-HEADERS_TO_TRY = [
-    "18DAF107",
-    "18DAF108",
-    "18DAF110",
-    "18DAF111",
-    "18DAF112",
-    "18DAF114",
-    "18DAF118",
-    "18DAF150",
-    "18DAF158",
-    "18DAF1A1",
-    "18DAF1D2",
-    "18DAF1E0",
-    "18DAF1E2",
-]
-
-CMDS_TO_TRY = [
-    "1003",
-    "22F190",
-    "2101",
-    "2102",
-    "220101",
-    "220102",
-    "224801",
-    "224901",
-]
+HEADERS_29B = ["18DAF107", "18DAF108", "18DAF110", "18DAF111", "18DAF118", "18DAF158", "18DAF1E0", "18DAF1E2"]
+HEADERS_11B = ["7E0", "7E2", "7E4", "7E6", "7E7", "7EB", "79B"]
+TEST_PIDS = ["2101", "2102", "220101", "220102", "224801", "224901", "22F190"]
 
 
 class OBDMonitorXNVApp(App):
     def build(self):
         root = BoxLayout(orientation="vertical", padding=24, spacing=12)
 
-        self.status_label = Label(
-            text="Статус: Ожидание",
-            font_size="18sp",
-            size_hint_y=None,
-            height="36dp",
-        )
-        self.soc_label = Label(
-            text="SoC (Заряд): -- %",
-            font_size="24sp",
-            bold=True,
-            size_hint_y=None,
-            height="40dp",
-        )
-        self.soh_label = Label(
-            text="SOH (Здоровье): -- %",
-            font_size="20sp",
-            size_hint_y=None,
-            height="34dp",
-        )
-        self.temp_label = Label(
-            text="Температура батареи: -- °C",
-            font_size="22sp",
-            size_hint_y=None,
-            height="36dp",
-        )
-        self.volt_label = Label(
-            text="12В АКБ: -- В",
-            font_size="18sp",
-            size_hint_y=None,
-            height="32dp",
-        )
+        self.status_label = Label(text="Статус: Ожидание", font_size="18sp", size_hint_y=None, height="36dp")
+        self.soc_label = Label(text="SoC (Заряд): -- %", font_size="24sp", bold=True, size_hint_y=None, height="40dp")
+        self.soh_label = Label(text="SOH (Здоровье): -- %", font_size="20sp", size_hint_y=None, height="34dp")
+        self.temp_label = Label(text="Температура батареи: -- °C", font_size="22sp", size_hint_y=None, height="36dp")
+        self.volt_label = Label(text="12В АКБ: -- В", font_size="18sp", size_hint_y=None, height="32dp")
 
         self.log_label = Label(
             text="Лог ответов появится здесь...",
@@ -93,12 +44,7 @@ class OBDMonitorXNVApp(App):
         scroll = ScrollView(size_hint=(1, 1))
         scroll.add_widget(self.log_label)
 
-        self.btn = Button(
-            text="Сканировать X-NV",
-            size_hint=(1, None),
-            height="64dp",
-            font_size="20sp",
-        )
+        self.btn = Button(text="Сканировать X-NV", size_hint=(1, None), height="64dp", font_size="20sp")
         self.btn.bind(on_press=self.start_read_thread)
 
         root.add_widget(self.status_label)
@@ -119,43 +65,56 @@ class OBDMonitorXNVApp(App):
     def set_btn_disabled(self, disabled):
         Clock.schedule_once(lambda dt: setattr(self.btn, "disabled", disabled))
 
-    def update_readings(self, volt=None):
-        def _apply(dt):
-            if volt is not None:
-                self.volt_label.text = f"12В АКБ: {volt} В"
-
-        Clock.schedule_once(_apply)
+    def update_volt(self, volt):
+        if volt is not None:
+            Clock.schedule_once(lambda dt: setattr(self.volt_label, "text", f"12В АКБ: {volt} В"))
 
     def drain_input(self, in_stream):
         while in_stream.available() > 0:
             if in_stream.read() == -1:
                 break
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.45):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.4):
         self.drain_input(in_stream)
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
 
         deadline = time.time() + timeout
         buf = bytearray()
-
         while time.time() < deadline:
             while in_stream.available() > 0:
                 b = in_stream.read()
                 if b != -1:
                     buf.append(b)
-            text = buf.decode("utf-8", errors="ignore")
-            if ">" in text:
+            if ">" in buf.decode("utf-8", errors="ignore"):
                 break
-            time.sleep(0.015)
+            time.sleep(0.01)
 
-        cleaned = (
-            buf.decode("utf-8", errors="ignore")
-            .replace(">", "")
-            .replace("\r", " ")
-            .replace("\n", " ")
-        )
+        cleaned = buf.decode("utf-8", errors="ignore").replace(">", "").replace("\r", " ").replace("\n", " ")
         return " ".join(cleaned.split())
+
+    def sniff_bus(self, out_stream, in_stream, duration=1.2):
+        self.drain_input(in_stream)
+        out_stream.write(b"ATMA\r")
+        out_stream.flush()
+        time.sleep(duration)
+        out_stream.write(b"\r")
+        out_stream.flush()
+        time.sleep(0.25)
+
+        buf = bytearray()
+        while in_stream.available() > 0:
+            b = in_stream.read()
+            if b != -1:
+                buf.append(b)
+        self.drain_input(in_stream)
+
+        lines = []
+        for line in buf.decode("utf-8", errors="ignore").replace("\r", "\n").split("\n"):
+            s = " ".join(line.split())
+            if s and "ATMA" not in s and ">" not in s:
+                lines.append(s)
+        return lines
 
     def parse_voltage_12v(self, raw):
         digits = "".join(ch for ch in raw if ch.isdigit() or ch == ".")
@@ -175,7 +134,7 @@ class OBDMonitorXNVApp(App):
         socket = None
         log_lines = []
         try:
-            self.set_status("Статус: Подключение к ELM327...")
+            self.set_status("Статус: Подключение...")
             adapter = BluetoothAdapter.getDefaultAdapter()
             if not adapter or not adapter.isEnabled():
                 self.set_status("Ошибка: Включите Bluetooth")
@@ -186,12 +145,7 @@ class OBDMonitorXNVApp(App):
             if bonded is not None:
                 for device in bonded.toArray():
                     name = device.getName()
-                    if name and (
-                        DEVICE_NAME in name
-                        or "ELM" in name.upper()
-                        or "VGATE" in name.upper()
-                        or "OBD" in name.upper()
-                    ):
+                    if name and any(k in name.upper() for k in ("OBDII", "ELM", "VGATE", "OBD")):
                         target_device = device
                         break
 
@@ -201,41 +155,49 @@ class OBDMonitorXNVApp(App):
 
             socket = target_device.createRfcommSocketToServiceRecord(SPP_UUID)
             socket.connect()
-
             out_stream = socket.getOutputStream()
             in_stream = socket.getInputStream()
 
-            self.set_status("Статус: Инициализация...")
-            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.4)
-            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATAR", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATST10", timeout=0.35)
-            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.5)
+            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.3)
+            for c in ("ATE0", "ATL0", "ATS1", "ATH1", "ATAR", "ATCAF1", "ATST10"):
+                self.send_cmd(out_stream, in_stream, c, timeout=0.3)
 
-            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.45)
-            volt = self.parse_voltage_12v(raw_volt)
-            self.update_readings(volt=volt)
-
-            atdp = self.send_cmd(out_stream, in_stream, "ATDP", timeout=0.45)
-            log_lines.append(f"{atz} | {raw_volt} | {atdp}")
+            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.4)
+            self.update_volt(self.parse_voltage_12v(raw_volt))
+            log_lines.append(f"v2 | {atz} | {raw_volt}")
             self.set_log("\n".join(log_lines[-100:]))
 
-            seen = set()
-            for hdr in HEADERS_TO_TRY:
-                self.set_status(f"Статус: {hdr}")
-                self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.3)
-                for cmd in CMDS_TO_TRY:
-                    resp = self.send_cmd(out_stream, in_stream, cmd, timeout=0.4)
-                    if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                        key = f"{hdr}:{cmd}:{resp}"
-                        if key not in seen:
-                            seen.add(key)
-                            log_lines.append(f"[{hdr}] {cmd} -> {resp}")
-                            self.set_log("\n".join(log_lines[-100:]))
+            # 1. Протокол 7 (29-bit CAN 500k)
+            self.set_status("Статус: CAN 29-bit (ATSP7)")
+            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.45)
+            for hdr in HEADERS_29B:
+                self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.25)
+                for pid in TEST_PIDS:
+                    resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.3)
+                    if resp and not any(bad in resp.upper() for bad in ("NO DATA", "ERROR", "?")):
+                        log_lines.append(f"[29b {hdr}] {pid} -> {resp}")
+                        self.set_log("\n".join(log_lines[-100:]))
+
+            # 2. Протокол 6 (11-bit CAN 500k)
+            self.set_status("Статус: CAN 11-bit (ATSP6)")
+            self.send_cmd(out_stream, in_stream, "ATSP6", timeout=0.45)
+            for hdr in HEADERS_11B:
+                self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.25)
+                for pid in TEST_PIDS:
+                    resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.3)
+                    if resp and not any(bad in resp.upper() for bad in ("NO DATA", "ERROR", "?")):
+                        log_lines.append(f"[11b {hdr}] {pid} -> {resp}")
+                        self.set_log("\n".join(log_lines[-100:]))
+
+            # 3. Короткий снимок трафика шины
+            self.set_status("Статус: Снимок шины ATMA...")
+            raw_frames = self.sniff_bus(out_stream, in_stream, duration=1.0)
+            unique_frames = []
+            for fr in raw_frames:
+                if fr not in unique_frames:
+                    unique_frames.append(fr)
+            for fr in unique_frames[:15]:
+                log_lines.append(f"[BUS] {fr}")
 
             self.set_log("\n".join(log_lines[-100:]))
             self.set_status("Статус: Сканирование завершено")
