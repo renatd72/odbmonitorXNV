@@ -14,13 +14,30 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-HEADERS_29B = ["18DAF107", "18DAF108", "18DAF110", "18DAF111", "18DAF118", "18DAF1E0", "18DAF1E2"]
+HEADERS_29B = [
+    "18DA1DF1",
+    "18DA1EF1",
+    "18DA10F1",
+    "18DAF107",
+    "18DAF108",
+    "18DAF110",
+    "18DAF111",
+    "18DAF118",
+    "18DAF1E0",
+    "18DAF1E2",
+]
+
 HEADERS_11B = ["7E0", "7E2", "7E4", "7E6", "7EB", "79B"]
+
 PIDS_TO_TEST = (
     ["1003", "22F190"]
-    + [f"21{i:02X}" for i in range(0x00, 0x18)]
-    + [f"2201{i:02X}" for i in range(0x00, 0x20)]
-    + ["224801", "224901", "22D001", "22D101"]
+    + [f"21{i:02X}" for i in range(0x00, 0x25)]
+    + [f"2201{i:02X}" for i in range(0x00, 0x35)]
+    + [f"2202{i:02X}" for i in range(0x00, 0x15)]
+    + [f"2248{i:02X}" for i in range(0x00, 0x10)]
+    + [f"2249{i:02X}" for i in range(0x00, 0x10)]
+    + [f"22D0{i:02X}" for i in range(0x00, 0x10)]
+    + [f"22D1{i:02X}" for i in range(0x00, 0x10)]
 )
 
 
@@ -146,14 +163,16 @@ class OBDMonitorXNVApp(App):
 
             raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.4)
             self.update_volt(self.parse_voltage_12v(raw_volt))
-            log_lines.append(f"v4 | {atz} | {raw_volt}")
-            self.set_log("\n".join(log_lines[-100:]))
+            log_lines.append(f"v5 | {atz} | {raw_volt}")
+            self.set_log("\n".join(log_lines[-120:]))
 
             seen = set()
             self.set_status("Статус: 29-bit CAN (ATSP7)")
             self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.4)
             for hdr in HEADERS_29B:
+                self.set_status(f"Статус: 29b {hdr}")
                 self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.25)
+                self.send_cmd(out_stream, in_stream, "1003", timeout=0.3)
                 for pid in PIDS_TO_TEST:
                     resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.28)
                     if resp and not any(b in resp.upper() for b in ("NO DATA", "ERROR", "?", "STOPPED")):
@@ -161,12 +180,14 @@ class OBDMonitorXNVApp(App):
                         if key not in seen:
                             seen.add(key)
                             log_lines.append(f"[29b {hdr}] {pid} -> {resp}")
-                            self.set_log("\n".join(log_lines[-100:]))
+                            self.set_log("\n".join(log_lines[-120:]))
 
             self.set_status("Статус: 11-bit CAN (ATSP6)")
             self.send_cmd(out_stream, in_stream, "ATSP6", timeout=0.4)
             for hdr in HEADERS_11B:
+                self.set_status(f"Статус: 11b {hdr}")
                 self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.25)
+                self.send_cmd(out_stream, in_stream, "1003", timeout=0.3)
                 for pid in PIDS_TO_TEST:
                     resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.28)
                     if resp and not any(b in resp.upper() for b in ("NO DATA", "ERROR", "?", "STOPPED")):
@@ -174,9 +195,9 @@ class OBDMonitorXNVApp(App):
                         if key not in seen:
                             seen.add(key)
                             log_lines.append(f"[11b {hdr}] {pid} -> {resp}")
-                            self.set_log("\n".join(log_lines[-100:]))
+                            self.set_log("\n".join(log_lines[-120:]))
 
-            self.set_log("\n".join(log_lines[-100:]))
+            self.set_log("\n".join(log_lines[-120:]))
             self.set_status("Статус: Сканирование завершено")
 
         except Exception as exc:
