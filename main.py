@@ -16,22 +16,34 @@ DEVICE_NAME = "OBDII"
 
 BASE_CMDS = ["ATDP", "0100"]
 DATA_PIDS = [
+    "22F190",
+    "22F187",
+    "22F18C",
+    "22F191",
+    "22F194",
     "2101",
     "2102",
     "2103",
+    "2104",
+    "2105",
     "2180",
     "2181",
+    "220100",
     "220101",
     "220102",
     "220103",
     "220104",
     "220105",
     "220106",
+    "220107",
+    "220108",
+    "220200",
+    "220201",
     "224801",
     "224901",
     "224902",
-    "22F186",
-    "22F190",
+    "22D001",
+    "22D101",
 ]
 EXTRA_HEADERS_29B = ["18DAF110", "18DAF158", "18DAF1D2", "18DAF118", "18DAF1A1"]
 
@@ -171,7 +183,7 @@ class OBDMonitorXNVApp(App):
         self.set_btn_disabled(True)
         threading.Thread(target=self.read_obd_data, daemon=True).start()
 
-    def probe_header(self, out_stream, in_stream, hdr, log_lines, check_session=True):
+    def probe_header(self, out_stream, in_stream, hdr, log_lines, check_session=True, pids=None):
         self.set_status(f"Статус: Опрос {hdr}")
         self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
         if check_session:
@@ -180,8 +192,9 @@ class OBDMonitorXNVApp(App):
                 log_lines.append(f"[{hdr}] 1003 -> {s_resp}")
                 self.set_log("\n".join(log_lines[-60:]))
 
-        for pid in DATA_PIDS:
-            resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.8)
+        target_pids = pids if pids is not None else DATA_PIDS
+        for pid in target_pids:
+            resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.85)
             if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
                 log_lines.append(f"[{hdr}] {pid} -> {resp}")
                 self.set_log("\n".join(log_lines[-60:]))
@@ -239,9 +252,9 @@ class OBDMonitorXNVApp(App):
                 log_lines.append(f"{bcmd}: {bres or '<пусто>'}")
             self.set_log("\n".join(log_lines[-60:]))
 
-            self.probe_header(out_stream, in_stream, "18DAF107", log_lines, check_session=True)
+            self.probe_header(out_stream, in_stream, "18DAF107", log_lines, check_session=True, pids=DATA_PIDS)
             for hdr in EXTRA_HEADERS_29B:
-                self.probe_header(out_stream, in_stream, hdr, log_lines, check_session=False)
+                self.probe_header(out_stream, in_stream, hdr, log_lines, check_session=False, pids=["22F190", "220101", "2101"])
 
             self.set_log("\n".join(log_lines[-60:]))
             self.set_status("Статус: Сканирование завершено")
