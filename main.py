@@ -14,19 +14,29 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-BASE_CMDS = ["ATDP", "0100"]
+HEADERS_29B = [
+    "18DAF107",
+    "18DAF110",
+    "18DAF111",
+    "18DAF112",
+    "18DAF114",
+    "18DAF118",
+    "18DAF150",
+    "18DAF158",
+    "18DAF160",
+    "18DAF170",
+    "18DAF17E",
+    "18DAF180",
+    "18DAF1A1",
+    "18DAF1B0",
+    "18DAF1D2",
+    "18DAF1E0",
+    "18DAF1E2",
+]
 
-PIDS_18DAF107 = [
+PROBE_CMDS = [
     "22F190",
-    "22F187",
-    "2101",
-    "2102",
-    "2103",
-    "2104",
-    "2105",
-    "2106",
-    "2107",
-    "2108",
+    "220100",
     "220101",
     "220102",
     "220103",
@@ -35,28 +45,24 @@ PIDS_18DAF107 = [
     "220106",
     "220107",
     "220108",
-    "220109",
     "22010A",
+    "22010B",
+    "22010C",
+    "220110",
+    "220120",
+    "220201",
     "224801",
-    "224802",
     "224901",
-    "224902",
     "22D001",
     "22D101",
+    "2101",
+    "2102",
+    "2103",
+    "2104",
+    "2105",
+    "2180",
+    "2181",
 ]
-
-EXTRA_HEADERS_29B = [
-    "18DAF110",
-    "18DAF111",
-    "18DAF112",
-    "18DAF114",
-    "18DAF158",
-    "18DAF1D2",
-    "18DAF1E0",
-    "18DAF1E2",
-]
-EXTRA_HEADERS_11B = ["7E4", "7E2", "7EB"]
-EXTRA_PIDS = ["220101", "224901", "2101"]
 
 
 class OBDMonitorXNVApp(App):
@@ -154,7 +160,7 @@ class OBDMonitorXNVApp(App):
             if in_stream.read() == -1:
                 break
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.8):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.45):
         self.drain_input(in_stream)
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
@@ -170,7 +176,7 @@ class OBDMonitorXNVApp(App):
             text = buf.decode("utf-8", errors="ignore")
             if ">" in text:
                 break
-            time.sleep(0.03)
+            time.sleep(0.015)
 
         cleaned = (
             buf.decode("utf-8", errors="ignore")
@@ -193,21 +199,6 @@ class OBDMonitorXNVApp(App):
     def start_read_thread(self, instance):
         self.set_btn_disabled(True)
         threading.Thread(target=self.read_obd_data, daemon=True).start()
-
-    def probe_pids(self, out_stream, in_stream, hdr, pids, log_lines, open_session=False):
-        self.set_status(f"Статус: {hdr}")
-        self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
-        if open_session:
-            s_resp = self.send_cmd(out_stream, in_stream, "1003", timeout=0.75)
-            if s_resp and "NO DATA" not in s_resp and "ERROR" not in s_resp and "?" not in s_resp:
-                log_lines.append(f"[{hdr}] 1003 -> {s_resp}")
-                self.set_log("\n".join(log_lines[-60:]))
-
-        for pid in pids:
-            resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.75)
-            if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                log_lines.append(f"[{hdr}] {pid} -> {resp}")
-                self.set_log("\n".join(log_lines[-60:]))
 
     def read_obd_data(self):
         socket = None
@@ -243,34 +234,48 @@ class OBDMonitorXNVApp(App):
             out_stream = socket.getOutputStream()
             in_stream = socket.getInputStream()
 
-            self.set_status("Статус: Инициализация ELM327...")
-            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.6)
-            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.7)
+            self.set_status("Статус: Быстрая инициализация...")
+            atz = self.send_cmd(out_stream, in_stream, "ATZ", timeout=1.4)
+            self.send_cmd(out_stream, in_stream, "ATE0", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATST10", timeout=0.4)
+            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.5)
 
-            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.8)
+            raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.5)
             volt = self.parse_voltage_12v(raw_volt)
             self.update_readings(volt=volt)
 
-            log_lines.append(f"ATZ: {atz} | ATRV: {raw_volt}")
-            for bcmd in BASE_CMDS:
-                bres = self.send_cmd(out_stream, in_stream, bcmd, timeout=0.85)
-                log_lines.append(f"{bcmd}: {bres or '<пусто>'}")
-            self.set_log("\n".join(log_lines[-60:]))
+            atdp = self.send_cmd(out_stream, in_stream, "ATDP", timeout=0.5)
+            log_lines.append(f"{atz} | {raw_volt} | {atdp}")
+            self.set_log("\n".join(log_lines[-80:]))
 
-            self.probe_pids(out_stream, in_stream, "18DAF107", PIDS_18DAF107, log_lines, open_session=True)
-            for hdr in EXTRA_HEADERS_29B:
-                self.probe_pids(out_stream, in_stream, hdr, EXTRA_PIDS, log_lines, open_session=False)
+            seen_responses = set()
+            for hdr in HEADERS_29B:
+                self.set_status(f"Статус: {hdr}")
+                self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.4)
+                s_resp = self.send_cmd(out_stream, in_stream, "1003", timeout=0.45)
+                if s_resp and "NO DATA" not in s_resp and "ERROR" not in s_resp and "?" not in s_resp:
+                    key = f"{hdr}:1003:{s_resp}"
+                    if key not in seen_responses:
+                        seen_responses.add(key)
+                        log_lines.append(f"[{hdr}] 1003 -> {s_resp}")
+                        self.set_log("\n".join(log_lines[-80:]))
 
-            self.send_cmd(out_stream, in_stream, "ATSP6", timeout=0.7)
-            for hdr in EXTRA_HEADERS_11B:
-                self.probe_pids(out_stream, in_stream, hdr, EXTRA_PIDS, log_lines, open_session=False)
+                for cmd in PROBE_CMDS:
+                    resp = self.send_cmd(out_stream, in_stream, cmd, timeout=0.45)
+                    if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
+                        key = f"{hdr}:{cmd}:{resp}"
+                        if key not in seen_responses:
+                            seen_responses.add(key)
+                            log_lines.append(f"[{hdr}] {cmd} -> {resp}")
+                            self.set_log("\n".join(log_lines[-80:]))
 
-            self.set_log("\n".join(log_lines[-60:]))
+            if len(log_lines) <= 1:
+                log_lines.append("Ответов по адресам/DID кроме 22F190 не найдено.")
+            self.set_log("\n".join(log_lines[-80:]))
             self.set_status("Статус: Сканирование завершено")
 
         except Exception as exc:
