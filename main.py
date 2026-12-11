@@ -14,44 +14,12 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-# Целевые 29-битные заголовки запроса (TX) -> ожидаемый адрес ответа (RX) = 18DA{SA}F1
-TARGET_ADDRS_29B = [
-    "07",
-    "08",
-    "09",
-    "0A",
-    "10",
-    "11",
-    "12",
-    "13",
-    "14",
-    "15",
-    "18",
-    "20",
-    "24",
-    "28",
-    "48",
-    "49",
-    "50",
-    "58",
-    "60",
-    "7E",
-    "80",
-    "A1",
-    "B0",
-    "D2",
-    "E0",
-    "E2",
-]
+TARGET_ADDRS_29B = ["07", "08", "10", "11", "18", "48", "49", "50", "58", "7E", "E0", "E2"]
 
 FAST_PIDS = (
-    [f"21{i:02X}" for i in range(0x00, 0x25)]
-    + [f"2201{i:02X}" for i in range(0x00, 0x35)]
-    + [f"2202{i:02X}" for i in range(0x00, 0x15)]
-    + [f"2248{i:02X}" for i in range(0x00, 0x10)]
-    + [f"2249{i:02X}" for i in range(0x00, 0x10)]
-    + [f"22D0{i:02X}" for i in range(0x00, 0x10)]
-    + [f"22D1{i:02X}" for i in range(0x00, 0x10)]
+    [f"21{i:02X}" for i in range(0x00, 0x20)]
+    + [f"2201{i:02X}" for i in range(0x00, 0x20)]
+    + ["224801", "224901", "22D001", "22D101", "22F190"]
 )
 
 
@@ -150,7 +118,7 @@ class OBDMonitorXNVApp(App):
             if in_stream.read() == -1:
                 break
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.32):
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.35):
         self.drain_input(in_stream)
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
@@ -193,30 +161,11 @@ class OBDMonitorXNVApp(App):
         if any(bad in upper for bad in ("NO DATA", "ERROR", "?", "SEARCHING", "UNABLE TO CONNECT", "BUS INIT")):
             return False
         tokens = upper.split()
-        # Проверяем, что среди 29-битных ID (18DAxxxx) присутствуют кадры именно от нужного блока addr_hex
         can_ids = [t for t in tokens if len(t) == 8 and t.startswith("18DA")]
         expected_rx = f"18DA{addr_hex.upper()}F1"
         if can_ids:
             return expected_rx in can_ids
-        # Если заголовков нет, проверяем наличие позитивного ответа UDS (62 / 61 / 50)
         return any(t in ("62", "61", "50") for t in tokens)
-
-    def try_extract_candidates(self, resp, log_lines):
-        tokens = [t for t in resp.upper().split() if len(t) == 2 and all(c in "0123456789ABCDEF" for c in t)]
-        vals = []
-        for i in range(len(tokens) - 1):
-            b1 = int(tokens[i], 16)
-            b2 = int(tokens[i + 1], 16)
-            # Температура со смещением -40 °C (типично для CAN/OBD)
-            t_c = b1 - 40
-            if -20 <= t_c <= 70 and b1 != 0x00 and b1 != 0xFF:
-                vals.append(f"T~{t_c}C(0x{tokens[i]})")
-            # 16-битный счётчик/значение с шагом 0.1
-            v16_01 = ((b1 << 8) + b2) * 0.1
-            if 0.0 <= v16_01 <= 100.0 and (b1 > 0 or b2 > 0):
-                vals.append(f"P~{v16_01:.1f}%")
-        if vals:
-            log_lines.append("   кандидаты: " + ", ".join(vals[:6]))
 
     def start_read_thread(self, instance):
         self.set_btn_disabled(True)
@@ -297,14 +246,11 @@ class OBDMonitorXNVApp(App):
                         if key not in seen:
                             seen.add(key)
                             log_lines.append(f"[{tx_hdr}] {pid} -> {resp}")
-                            if " 62 " in f" {resp} " or " 61 " in f" {resp} ":
-                                self.try_extract_candidates(resp, log_lines)
                             self.set_log("\n".join(log_lines[-100:]))
 
-            # Сброс фильтра приёма в конце
             self.send_cmd(out_stream, in_stream, "ATAR", timeout=0.3)
             if len(log_lines) <= 1:
-                log_lines.append("Ответов с фильтрацией по адресу не получено.")
+                log_lines.append("Ответов по адресам не получено.")
             self.set_log("\n".join(log_lines[-100:]))
             self.set_status("Статус: Сканирование завершено")
 
