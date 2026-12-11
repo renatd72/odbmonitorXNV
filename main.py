@@ -14,10 +14,26 @@ UUID = autoclass("java.util.UUID")
 SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 DEVICE_NAME = "OBDII"
 
-BASE_CMDS = ["ATDP", "0100", "0105", "0146", "015C"]
-TARGETS_29BIT = ["18DAF107", "18DAF110", "18DAF158", "18DAF1D2", "18DAF118", "18DAF1A1"]
-TARGETS_11BIT = ["7E4", "7E2", "7E3", "7EB"]
-TEST_PIDS = ["1003", "2101", "2102", "220101", "220102", "220103", "224901", "224801"]
+BASE_CMDS = ["ATDP", "0100"]
+DATA_PIDS = [
+    "2101",
+    "2102",
+    "2103",
+    "2180",
+    "2181",
+    "220101",
+    "220102",
+    "220103",
+    "220104",
+    "220105",
+    "220106",
+    "224801",
+    "224901",
+    "224902",
+    "22F186",
+    "22F190",
+]
+EXTRA_HEADERS_29B = ["18DAF110", "18DAF158", "18DAF1D2", "18DAF118", "18DAF1A1"]
 
 
 class OBDMonitorXNVApp(App):
@@ -110,7 +126,13 @@ class OBDMonitorXNVApp(App):
 
         Clock.schedule_once(_apply)
 
-    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.8):
+    def drain_input(self, in_stream):
+        while in_stream.available() > 0:
+            if in_stream.read() == -1:
+                break
+
+    def send_cmd(self, out_stream, in_stream, cmd, timeout=0.85):
+        self.drain_input(in_stream)
         out_stream.write((cmd + "\r").encode("utf-8"))
         out_stream.flush()
 
@@ -149,19 +171,20 @@ class OBDMonitorXNVApp(App):
         self.set_btn_disabled(True)
         threading.Thread(target=self.read_obd_data, daemon=True).start()
 
-    def scan_targets(self, out_stream, in_stream, proto_cmd, bus_tag, headers, log_lines):
-        self.send_cmd(out_stream, in_stream, proto_cmd, timeout=0.7)
-        self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
-        self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.6)
+    def probe_header(self, out_stream, in_stream, hdr, log_lines, check_session=True):
+        self.set_status(f"Статус: Опрос {hdr}")
+        self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
+        if check_session:
+            s_resp = self.send_cmd(out_stream, in_stream, "1003", timeout=0.75)
+            if s_resp and "NO DATA" not in s_resp and "ERROR" not in s_resp and "?" not in s_resp:
+                log_lines.append(f"[{hdr}] 1003 -> {s_resp}")
+                self.set_log("\n".join(log_lines[-60:]))
 
-        for hdr in headers:
-            self.set_status(f"Статус: {bus_tag} {hdr}")
-            self.send_cmd(out_stream, in_stream, f"ATSH {hdr}", timeout=0.6)
-            for pid in TEST_PIDS:
-                resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.75)
-                if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
-                    log_lines.append(f"[{bus_tag} {hdr}] {pid} -> {resp}")
-                    self.set_log("\n".join(log_lines[-60:]))
+        for pid in DATA_PIDS:
+            resp = self.send_cmd(out_stream, in_stream, pid, timeout=0.8)
+            if resp and "NO DATA" not in resp and "ERROR" not in resp and "?" not in resp:
+                log_lines.append(f"[{hdr}] {pid} -> {resp}")
+                self.set_log("\n".join(log_lines[-60:]))
 
     def read_obd_data(self):
         socket = None
@@ -203,7 +226,8 @@ class OBDMonitorXNVApp(App):
             self.send_cmd(out_stream, in_stream, "ATL0", timeout=0.6)
             self.send_cmd(out_stream, in_stream, "ATS1", timeout=0.6)
             self.send_cmd(out_stream, in_stream, "ATH1", timeout=0.6)
-            self.send_cmd(out_stream, in_stream, "ATSP0", timeout=0.7)
+            self.send_cmd(out_stream, in_stream, "ATCAF1", timeout=0.6)
+            self.send_cmd(out_stream, in_stream, "ATSP7", timeout=0.7)
 
             raw_volt = self.send_cmd(out_stream, in_stream, "ATRV", timeout=0.8)
             volt = self.parse_voltage_12v(raw_volt)
@@ -211,12 +235,13 @@ class OBDMonitorXNVApp(App):
 
             log_lines.append(f"ATZ: {atz} | ATRV: {raw_volt}")
             for bcmd in BASE_CMDS:
-                bres = self.send_cmd(out_stream, in_stream, bcmd, timeout=0.8)
+                bres = self.send_cmd(out_stream, in_stream, bcmd, timeout=0.85)
                 log_lines.append(f"{bcmd}: {bres or '<пусто>'}")
             self.set_log("\n".join(log_lines[-60:]))
 
-            self.scan_targets(out_stream, in_stream, "ATSP7", "29b", TARGETS_29BIT, log_lines)
-            self.scan_targets(out_stream, in_stream, "ATSP6", "11b", TARGETS_11BIT, log_lines)
+            self.probe_header(out_stream, in_stream, "18DAF107", log_lines, check_session=True)
+            for hdr in EXTRA_HEADERS_29B:
+                self.probe_header(out_stream, in_stream, hdr, log_lines, check_session=False)
 
             self.set_log("\n".join(log_lines[-60:]))
             self.set_status("Статус: Сканирование завершено")
