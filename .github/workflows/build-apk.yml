@@ -23,12 +23,21 @@ jobs:
       - name: Build APK
         run: |
           rm -rf .buildozer/android/platform/build-* bin
-          mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools
-          if [ ! -d "/github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2" ]; then
-            curl -sL https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip -o /tmp/bt.zip
-            unzip -q /tmp/bt.zip -d /tmp/bt
-            mv /tmp/bt/android-13 /github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2
-            rm -rf /tmp/bt.zip /tmp/bt
+          BT_DIR="/github/home/.buildozer/android/platform/android-sdk/build-tools/33.0.2"
+          if [ ! -d "$BT_DIR" ]; then
+            mkdir -p /github/home/.buildozer/android/platform/android-sdk/build-tools /tmp/bt
+            python - << 'EOF'
+            import urllib.request, zipfile, shutil, os
+
+            url = "https://dl.google.com/android/repository/build-tools_r33.0.2-linux.zip"
+            zip_path = "/tmp/bt.zip"
+            urllib.request.urlretrieve(url, zip_path)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall("/tmp/bt")
+            os.remove(zip_path)
+            EOF
+            mv /tmp/bt/android-13 "$BT_DIR"
+            rm -rf /tmp/bt
           fi
           yes | buildozer android debug
 
