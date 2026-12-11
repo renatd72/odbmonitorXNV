@@ -28,9 +28,10 @@ jobs:
           if [ ! -x "$CMD_LATEST/bin/sdkmanager" ]; then
             mkdir -p "$CMD_LATEST" /tmp/cmd
             python -c "import urllib.request, zipfile; url='https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip'; urllib.request.urlretrieve(url, '/tmp/cmd.zip'); zipfile.ZipFile('/tmp/cmd.zip').extractall('/tmp/cmd')"
-            mv /tmp/cmd/cmdline-tools/* "$CMD_LATEST/"
+            cp -r /tmp/cmd/cmdline-tools/* "$CMD_LATEST/"
             rm -rf /tmp/cmd.zip /tmp/cmd
           fi
+          chmod -R +x "$CMD_LATEST/bin"
           mkdir -p "$SDK_DIR/tools/bin"
           ln -sf "$CMD_LATEST/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
           yes | "$CMD_LATEST/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-33" "build-tools;33.0.2" "platform-tools"
